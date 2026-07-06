@@ -1,0 +1,38 @@
+{
+  "title": "Papers",
+  "overview": "One-paragraph description of the repo's research focus and its anchor paper/project. Shown under the README title.",
+  "anchor": "Optional: the anchoring paper/project this collection is built around.",
+  "contact_email": "research@example.com",
+  "git_remote": "",
+  "zotero_collection": "",
+
+  "preprint_venues": ["arXiv", "bioRxiv", "OpenReview"],
+
+  "venue_tiers": {
+    "CCF-A": ["ICSE", "FSE", "ASE", "ISSTA", "OOPSLA", "PLDI", "POPL", "TSE", "TOSEM", "TOPLAS", "S&P", "USENIX Security", "CCS", "NDSS", "NeurIPS", "ICML", "ICLR", "ACL", "EMNLP", "AAAI", "IJCAI", "KDD"],
+    "CCF-B": ["SANER", "ICSME", "MSR", "ESEM", "RAID", "ESORICS", "ACSAC", "DSN", "CGO", "ICST", "TACAS", "ECOOP", "CAV", "FM", "EMSE", "NAACL", "COLM", "ACM Comput. Surv."]
+  },
+
+  "categories": {
+    "A": {
+      "title": "A. Meta Resources",
+      "desc": "Surveys, reviews, tutorials — entry-point materials."
+    },
+    "A.01": {
+      "title": "01. Survey / Review / Tutorial",
+      "dir": "A. Meta Resources/01-Survey"
+    },
+    "B": {
+      "title": "B. Foundations",
+      "desc": "Core methods and theory the topic builds on."
+    },
+    "B.02": {
+      "title": "02. Core Methods",
+      "dir": "B. Foundations/02-Core-Methods"
+    }
+  },
+
+  "new_directions": [
+    "Optional: seed research directions rendered as a numbered list at the end of the README."
+  ]
+}

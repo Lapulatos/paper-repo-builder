@@ -1,0 +1,10 @@
+# PDFs and working artifacts stay local; only README.md is tracked.
+paper/
+plan/
+notes.md
+task_plan*.md
+temp/
+.DS_Store
+plan/.browser-profile/
+__pycache__/
+*.pyc
