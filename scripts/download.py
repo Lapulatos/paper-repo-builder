@@ -24,7 +24,7 @@ import requests
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from common import (  # noqa: E402
-    dump_json, is_pdf, load_candidates, load_taxonomy,
+    dump_json, is_pdf, is_safe_http_url, load_candidates, load_taxonomy,
     paper_dir, plan_dir, resolve_repo, target_path,
 )
 
@@ -36,6 +36,8 @@ MAX_BYTES = 80 * 1024 * 1024
 
 
 def download(url: str) -> bytes | None:
+    if not is_safe_http_url(url):
+        return None
     try:
         r = requests.get(url, headers=HEADERS, timeout=TIMEOUT,
                          allow_redirects=True, stream=True)

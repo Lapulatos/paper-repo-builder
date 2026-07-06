@@ -24,6 +24,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from common import load_candidates, load_taxonomy, resolve_repo  # noqa: E402
+from common import safe_paper_subdir  # noqa: E402
 
 
 def main() -> None:
@@ -40,6 +41,12 @@ def main() -> None:
     errors, warns = [], []
     if not cats:
         errors.append("taxonomy.categories is empty")
+    for key, entry in cats.items():
+        if entry.get("dir"):
+            try:
+                safe_paper_subdir(root, entry["dir"])
+            except ValueError as e:
+                errors.append(f"category '{key}' has unsafe dir: {e}")
 
     for i, c in enumerate(cands):
         for req in ("cat", "title", "venue", "year"):

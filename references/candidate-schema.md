@@ -22,6 +22,8 @@ Each candidate in `plan/incoming/<lane>.json` and `plan/candidates.json` is:
 Rules:
 - **A locator is required for download.** Prefer `arxiv_id` (best OA), then `doi`,
   then a direct `url`. Include all you can find.
+- Automated downloads only process public `http`/`https` URLs. Localhost, private IP
+  ranges, and non-web schemes are skipped.
 - `venue` should be the short token used in `venue_tiers` (e.g. `ICSE`, `S&P`,
   `arXiv`) — not the long conference name.
 - Never invent `arxiv_id` / `doi`. Stage 3 verification resolves them against the

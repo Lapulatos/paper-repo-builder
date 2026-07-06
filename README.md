@@ -85,6 +85,10 @@ python "$SKILL/scripts/verify.py" pdf --repo "$REPO"
 python "$SKILL/scripts/gen_readme.py" --repo "$REPO"
 ```
 
+`validate_repo.py` rejects taxonomy directories that are absolute paths or escape
+`$REPO/paper/`. `gen_readme.py` refuses to overwrite an existing non-generated
+`README.md` unless you pass `--force`.
+
 ---
 
 ## Automated PDF download (including paywalled)
@@ -99,11 +103,14 @@ python "$SKILL/scripts/download.py" --repo "$REPO" --workers 6 --email you@insti
 
 Fetches arXiv, direct-PDF URLs, and Unpaywall's best OA copy by DOI, in parallel, into `paper/<dir>/<Venue>'<Year> - <Title>.pdf`. Anything paywalled is written to `plan/manual_download.md` and marked `failed` in `plan/download_report.json` for pass 2.
 
+For safety, automated candidate URLs must be public `http`/`https` URLs. Localhost,
+private IP ranges, and non-web schemes are skipped.
+
 ### Pass 2 — paywalled, via your logged-in browser
 
 This reuses the access **you already have** through your institution — it never bypasses a paywall. Two safe browser sources.
 
-> ⚠️ **Never point automation at your everyday Chrome profile.** When Playwright launches Chrome on your normal `Default` profile, Chrome rewrites that profile's `Preferences` in automation mode — **disabling your extensions and dropping your open tabs / session**. Earlier versions of this tool had a `--use-chrome` option that did exactly this; it has been **removed**. Use one of the two isolated sources below.
+> ⚠️ **Never point automation at your everyday Chrome profile.** When Playwright launches Chrome on your normal `Default` profile, Chrome rewrites that profile's `Preferences` in automation mode — **disabling your extensions and dropping your open tabs / session**. Earlier versions of this tool had a `--use-chrome` option that did exactly this; it has been **removed**. Use one of the isolated sources below.
 
 **Skill-local profile (recommended, fully isolated)** — a dedicated profile under the repo's `plan/`, never touching your real Chrome. Sign in once:
 
@@ -112,7 +119,16 @@ python "$SKILL/scripts/browser_download.py" --repo "$REPO" --login     # sign in
 python "$SKILL/scripts/browser_download.py" --repo "$REPO" --download  # reuse those cookies
 ```
 
-**Attach to a Chrome you started yourself (`--cdp`)** — you launch Chrome with a debug port using a **separate** profile dir; the script only *connects* and never modifies or closes it:
+If a publisher repeatedly shows security verification in the automated login
+window, use manual login. It opens normal Chrome with the same isolated profile,
+then the download stage reuses those cookies:
+
+```bash
+python "$SKILL/scripts/browser_download.py" --repo "$REPO" --manual-login
+python "$SKILL/scripts/browser_download.py" --repo "$REPO" --download
+```
+
+**Attach to a Chrome you started yourself (`--cdp`)** — you launch Chrome with a debug port using a **separate** profile dir; the script uses that browser session but does not close it or launch a profile itself:
 
 ```bash
 # macOS example — note the dedicated --user-data-dir, NOT your normal profile

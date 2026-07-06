@@ -27,9 +27,11 @@ README stages never disagree about what a "paper" is.
 from __future__ import annotations
 
 import json
+import ipaddress
 import re
 from pathlib import Path
 from typing import Any, Optional
+from urllib.parse import urlparse
 
 # ---------------------------------------------------------------------------
 # Repo layout resolution
@@ -100,6 +102,18 @@ def cat_dir(tax: dict, cat_key: str) -> str:
     return cat_key
 
 
+def safe_paper_subdir(root: Path, subdir: str) -> Path:
+    """Resolve a taxonomy dir under paper/ and reject path traversal."""
+    rel = Path(subdir or "")
+    if rel.is_absolute():
+        raise ValueError(f"taxonomy dir must be relative, got: {subdir!r}")
+    base = paper_dir(root).resolve()
+    target = (base / rel).resolve()
+    if target != base and not target.is_relative_to(base):
+        raise ValueError(f"taxonomy dir escapes paper/: {subdir!r}")
+    return target
+
+
 # ---------------------------------------------------------------------------
 # Title normalisation, tokenising, similarity (used by dedup + verify)
 
@@ -158,7 +172,7 @@ def build_filename(venue: Optional[str], year: Any, title: str) -> str:
 
 
 def target_path(root: Path, tax: dict, item: dict) -> Path:
-    return paper_dir(root) / cat_dir(tax, item["cat"]) / build_filename(
+    return safe_paper_subdir(root, cat_dir(tax, item["cat"])) / build_filename(
         item.get("venue"), item.get("year"), item["title"]
     )
 
@@ -178,6 +192,31 @@ def link_for(item: dict) -> str:
 
 def is_pdf(data: bytes) -> bool:
     return data[:5] == b"%PDF-"
+
+
+def is_safe_http_url(url: str) -> bool:
+    """Allow only public http(s) URLs for automated candidate downloads."""
+    try:
+        parsed = urlparse(url)
+    except Exception:
+        return False
+    if parsed.scheme not in {"http", "https"} or not parsed.hostname:
+        return False
+    host = parsed.hostname.strip().lower().rstrip(".")
+    if host == "localhost" or host.endswith(".localhost"):
+        return False
+    try:
+        ip = ipaddress.ip_address(host)
+    except ValueError:
+        return True
+    return not (
+        ip.is_private
+        or ip.is_loopback
+        or ip.is_link_local
+        or ip.is_multicast
+        or ip.is_reserved
+        or ip.is_unspecified
+    )
 
 
 def venue_tier(tax: dict, venue: str) -> str:

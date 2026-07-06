@@ -31,8 +31,9 @@ python scripts/browser_download.py --repo <REPO> --download  # reuse those cooki
 ### 2. Attach to a Chrome you started (`--cdp`)
 
 Launch Chrome yourself with a debug port **and a dedicated `--user-data-dir`** (so it
-is not your normal profile), then have the script connect. It only *connects* — it
-never rewrites preferences, never closes the window.
+is not your normal profile), then have the script connect. It uses that browser
+session for navigation and PDF requests, but it does not rewrite Chrome preferences
+or close the window.
 
 ```
 # note the separate --user-data-dir; do NOT use your normal profile
@@ -67,6 +68,17 @@ to advance. Cookies persist in `plan/.browser-profile/`. Skip publishers you don
 need. **You don't need this when using `--cdp` and are already signed in** — the
 session is already there.
 
+If a publisher repeatedly shows security verification in the automated login
+window, use the manual login mode instead:
+
+```
+python scripts/browser_download.py --repo <REPO> --manual-login
+```
+
+This opens normal Chrome with the same isolated profile at `plan/.browser-profile/`,
+without Playwright controlling the login pages. Sign in there, return to the
+terminal, and then run `--download`.
+
 ## The download step
 
 ```
@@ -77,6 +89,8 @@ python scripts/browser_download.py --repo <REPO> --download [--cdp URL] \
 Iterates the `status:"failed"` (paywalled) entries from `plan/download_report.json`,
 applies the right per-publisher PDF strategy through the logged-in session, saves
 into `paper/<dir>/...pdf`, updates the report in place, and checkpoints every 10.
+Candidate URLs must be public `http`/`https` URLs; localhost, private IP ranges, and
+non-web schemes are skipped.
 
 ## Per-publisher strategy (what the script tries)
 

@@ -72,6 +72,8 @@ Substitute the real absolute path (this skill at
      `title`, `overview`, and `contact_email`.
    - See `references/taxonomy-schema.md` for the full field reference.
 3. Validate early and often: `python ${SKILL_DIR}/scripts/validate_repo.py --repo <REPO>`.
+   Validation rejects taxonomy `dir` values that are absolute paths or escape
+   `<REPO>/paper/`.
 
 For **extend** mode, read the existing `README.md` and `plan/candidates.json` first
 so you reuse the current taxonomy and dedup against what's already collected.
@@ -131,6 +133,8 @@ python ${SKILL_DIR}/scripts/download.py --repo <REPO> [--workers 6]
 Fetches arXiv / direct-PDF / Unpaywall-by-DOI concurrently into
 `paper/<dir>/<Venue>'<Year> - <Title>.pdf`, and lists everything paywalled in
 `plan/manual_download.md` + as `status:"failed"` in `plan/download_report.json`.
+Automated candidate URLs must be public `http`/`https` URLs; localhost, private
+IP ranges, and non-web schemes are skipped.
 
 Then the **paywalled pass via the user's browser login** (the core capability).
 
@@ -144,9 +148,19 @@ python ${SKILL_DIR}/scripts/browser_download.py --repo <REPO> --login     # sign
 python ${SKILL_DIR}/scripts/browser_download.py --repo <REPO> --download  # reuse those cookies
 ```
 
+If a publisher blocks the Playwright-opened login page with security verification,
+use manual login instead. This opens normal Chrome with the same isolated profile,
+without Playwright controlling the login pages:
+
+```
+python ${SKILL_DIR}/scripts/browser_download.py --repo <REPO> --manual-login
+python ${SKILL_DIR}/scripts/browser_download.py --repo <REPO> --download
+```
+
 Alternative: `--cdp http://127.0.0.1:9222` attaches to a Chrome the **user** started
 themselves with `--remote-debugging-port=9222` **and a dedicated `--user-data-dir`**
-(not their normal profile); the script only connects and never modifies or closes it.
+(not their normal profile); the script uses that browser session but does not close
+it or launch a profile itself.
 
 ```
 python ${SKILL_DIR}/scripts/browser_download.py --repo <REPO> --cdp http://127.0.0.1:9222 --download
@@ -178,7 +192,9 @@ python ${SKILL_DIR}/scripts/gen_readme.py --repo <REPO>
 
 Writes `README.md`: title + overview, reading-marker legend, one section per
 category with linked entries, and a Category × Venue-tier matrix. Re-run any time
-`candidates.json` changes — it is fully regenerable.
+`candidates.json` changes — it is fully regenerable. If an existing README does
+not contain this skill's generated marker, the script refuses to overwrite it; pass
+`--force` only after reviewing the target repo.
 
 **Optional Zotero sync** — only when the user asks and has set `ZOTERO_API_KEY` and
 `ZOTERO_LIBRARY_ID` in the environment:

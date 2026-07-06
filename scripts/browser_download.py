@@ -9,6 +9,10 @@ Two modes:
     --login     Open the publisher login pages one by one; user signs in; cookies
                 persist in plan/.browser-profile/. Run this once (re-run when a
                 session expires).
+    --manual-login
+                Open a normal Chrome window with plan/.browser-profile/ and no
+                Playwright automation. Use this when a publisher blocks automated
+                login pages with security checks.
     --download  Reuse the saved profile and fetch every still-missing paywalled
                 paper listed in plan/download_report.json (status == "failed").
 
@@ -23,20 +27,23 @@ Writes: paper/{cat_dir}/...pdf ; updates plan/download_report.json in place.
 
 Usage:
     python scripts/browser_download.py --repo /path --login
+    python scripts/browser_download.py --repo /path --manual-login
     python scripts/browser_download.py --repo /path --download [--limit N] [--cat 05]
 """
 from __future__ import annotations
 
 import argparse
 import re
+import shutil
+import subprocess
 import sys
 import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from common import (  # noqa: E402
-    build_filename, cat_dir, dump_json, is_pdf, load_json, load_taxonomy,
-    paper_dir, plan_dir, resolve_repo,
+    build_filename, dump_json, is_pdf, is_safe_http_url, load_json,
+    load_taxonomy, plan_dir, resolve_repo, target_path,
 )
 
 try:
@@ -56,9 +63,23 @@ LOGIN_TARGETS = [
 ]
 
 
+def chrome_binary() -> str:
+    """Return a Google Chrome executable for manual login."""
+    mac = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+    if Path(mac).exists():
+        return mac
+    for name in ("google-chrome", "google-chrome-stable", "chrome"):
+        found = shutil.which(name)
+        if found:
+            return found
+    raise FileNotFoundError("Google Chrome executable not found.")
+
+
 # ─── publisher-specific downloaders ────────────────────────────────────────
 
 def _get(page: Page, url: str) -> bytes | None:
+    if not is_safe_http_url(url):
+        return None
     try:
         resp = page.request.get(url, timeout=60000)
         if resp.status == 200:
@@ -98,6 +119,8 @@ def try_springer(page, url, doi):
         if data:
             return data
     try:
+        if not is_safe_http_url(url):
+            return None
         page.goto(url, timeout=60000, wait_until="domcontentloaded")
         link = page.locator("a[data-track-action='Pdf download']").first
         if link.count():
@@ -112,6 +135,8 @@ def try_springer(page, url, doi):
 
 def try_sciencedirect(page, url):
     try:
+        if not is_safe_http_url(url):
+            return None
         page.goto(url, timeout=60000, wait_until="domcontentloaded")
         for sel in ("a:has-text('Download PDF')", "a.pdf-download-btn-link",
                     "a[aria-label*='PDF']"):
@@ -126,8 +151,27 @@ def try_sciencedirect(page, url):
     return None
 
 
+def try_frontiers(page, url, doi):
+    if doi and doi.startswith("10.3389/"):
+        data = _get(page, f"https://www.frontiersin.org/articles/{doi}/pdf")
+        if data:
+            return data
+    return try_generic(page, url)
+
+
+def try_nature(page, url, doi):
+    if doi and doi.startswith("10.1038/"):
+        suffix = doi.rsplit("/", 1)[-1]
+        data = _get(page, f"https://www.nature.com/articles/{suffix}.pdf")
+        if data:
+            return data
+    return try_generic(page, url)
+
+
 def try_generic(page, url):
     try:
+        if not is_safe_http_url(url):
+            return None
         page.goto(url, timeout=60000, wait_until="domcontentloaded")
         meta = page.locator("meta[name='citation_pdf_url']").first
         if meta.count():
@@ -148,8 +192,13 @@ def try_generic(page, url):
 
 
 def dispatch(page, rec):
+    if rec.get("arxiv_id"):
+        data = _get(page, f"https://arxiv.org/pdf/{rec['arxiv_id']}.pdf")
+        if data:
+            return data
     url = rec.get("url") or ""
     doi = rec.get("doi")
+    landing_url = url or (f"https://doi.org/{doi}" if doi else "")
     if "dl.acm.org" in url or (doi and doi.startswith("10.1145/")):
         data = try_acm(page, url, doi)
         if data:
@@ -159,14 +208,22 @@ def dispatch(page, rec):
         if data:
             return data
     if "link.springer.com" in url or (doi and any(doi.startswith(p) for p in ("10.1007/", "10.1057/"))):
-        data = try_springer(page, url, doi)
+        data = try_springer(page, landing_url, doi)
+        if data:
+            return data
+    if "frontiersin.org" in url or (doi and doi.startswith("10.3389/")):
+        data = try_frontiers(page, landing_url, doi)
+        if data:
+            return data
+    if "nature.com" in url or (doi and doi.startswith("10.1038/")):
+        data = try_nature(page, landing_url, doi)
         if data:
             return data
     if "sciencedirect.com" in url or (doi and doi.startswith("10.1016/")):
-        data = try_sciencedirect(page, url)
+        data = try_sciencedirect(page, landing_url)
         if data:
             return data
-    return try_generic(page, url)
+    return try_generic(page, landing_url)
 
 
 # ─── browser lifecycle ─────────────────────────────────────────────────────
@@ -232,18 +289,37 @@ def open_browser(pw, *, cdp: str | None, skill_profile: Path,
     dropping the last session) — a previous version offered a --use-chrome option
     for that and it damaged a user's profile. It has been removed. Your two safe
     options are:
-      - CDP attach: you start Chrome yourself; we only connect, never mutate it.
+      - CDP attach: you start Chrome yourself; we connect without closing it.
       - skill-local profile: a dedicated dir under the repo's plan/, isolated from
         your real Chrome.
     """
     if cdp:
-        print(f"[browser] attaching to running Chrome at {cdp} (read-only connect) ...")
-        browser = pw.chromium.connect_over_cdp(cdp)
+        print(f"[browser] attaching to running Chrome at {cdp} (will not close it) ...")
+        try:
+            browser = pw.chromium.connect_over_cdp(cdp)
+        except Exception as e:
+            print(
+                "[browser] failed to connect to Chrome DevTools. If Chrome printed "
+                "'Opening in existing browser session.', remote debugging did not start. "
+                "Fully quit Chrome first, then launch it again with "
+                "--remote-debugging-port=9222.",
+                file=sys.stderr,
+            )
+            raise SystemExit(2) from e
         ctx = browser.contexts[0] if browser.contexts else browser.new_context()
         page = ctx.pages[0] if ctx.pages else ctx.new_page()
         return Browser(ctx, page, owns_ctx=False)
     print(f"[browser] using isolated skill-local profile: {skill_profile}")
-    ctx = _launch_dir(pw, str(skill_profile), headless)
+    try:
+        ctx = _launch_dir(pw, str(skill_profile), headless)
+    except Exception as e:
+        print(
+            "[browser] failed to open the isolated Chrome profile. It is probably "
+            "still open from --manual-login. Close that Chrome window first, then "
+            "run --download again.",
+            file=sys.stderr,
+        )
+        raise SystemExit(2) from e
     _stealth(ctx)
     page = ctx.new_page()
     return Browser(ctx, page, owns_ctx=True)
@@ -275,6 +351,25 @@ def open_login_session(pw_args: dict) -> None:
     print("[login] done")
 
 
+def open_manual_login_session(skill_profile: Path) -> None:
+    """Open normal Chrome without Playwright so users can pass publisher checks."""
+    skill_profile.mkdir(parents=True, exist_ok=True)
+    urls = [url for _, url in LOGIN_TARGETS]
+    cmd = [
+        chrome_binary(),
+        f"--user-data-dir={skill_profile}",
+        "--no-first-run",
+        "--no-default-browser-check",
+        *urls,
+    ]
+    print(f"[manual-login] opening normal Chrome profile: {skill_profile}")
+    print("[manual-login] Sign in to the publishers you need.")
+    print("[manual-login] Close this Chrome window before pressing Enter here.")
+    subprocess.Popen(cmd)
+    input("[manual-login] Press Enter after login is complete and Chrome is closed ---> ")
+    print("[manual-login] done; run --download next")
+
+
 def download_all(root: Path, tax: dict, browser_args: dict,
                  report_name: str, limit: int | None, only_cat: str | None) -> None:
     report_path = plan_dir(root) / report_name
@@ -297,8 +392,12 @@ def download_all(root: Path, tax: dict, browser_args: dict,
         page = b.page
         for i, rec in enumerate(manuals, 1):
             fname = build_filename(rec.get("venue"), rec.get("year"), rec["title"])
-            target = paper_dir(root) / cat_dir(tax, rec["cat"]) / fname
+            target = target_path(root, tax, rec)
             if target.exists() and target.stat().st_size > 1024:
+                rr = status_by_title.get(rec["title"])
+                if rr:
+                    rr["status"] = "exists"
+                    rr["path"] = str(target.relative_to(root))
                 continue
             print(f"[{i}/{len(manuals)}] {fname[:88]}")
             try:
@@ -334,6 +433,8 @@ def main() -> None:
     ap.add_argument("--repo", default=None)
     ap.add_argument("--login", action="store_true",
                     help="Open publisher login pages (only needed for the skill-local profile).")
+    ap.add_argument("--manual-login", action="store_true",
+                    help="Open normal Chrome with the skill-local profile, without Playwright.")
     ap.add_argument("--download", action="store_true")
     ap.add_argument("--report", default="download_report.json")
     ap.add_argument("--limit", type=int, default=None)
@@ -343,8 +444,8 @@ def main() -> None:
     src.add_argument("--cdp", default=None,
                      help="Attach to a Chrome YOU started with "
                           "--remote-debugging-port=9222, e.g. http://127.0.0.1:9222 . "
-                          "We only connect; nothing about that browser is modified or "
-                          "closed. This is the safe way to reuse your own logins.")
+                          "We use that browser session but do not close it or launch "
+                          "a separate profile.")
     args = ap.parse_args()
 
     root = resolve_repo(args.repo)
@@ -358,10 +459,12 @@ def main() -> None:
 
     if args.login:
         open_login_session(browser_args)
+    if args.manual_login:
+        open_manual_login_session(skill_profile)
     if args.download:
         tax = load_taxonomy(root)
         download_all(root, tax, browser_args, args.report, args.limit, args.cat)
-    if not (args.login or args.download):
+    if not (args.login or args.manual_login or args.download):
         ap.print_help()
 
 

@@ -19,7 +19,7 @@ Reads:  plan/taxonomy.json, plan/candidates.json (or --candidates)
 Writes: README.md
 
 Usage:
-    python scripts/gen_readme.py --repo /path [--candidates candidates.json]
+    python scripts/gen_readme.py --repo /path [--candidates candidates.json] [--force]
 """
 from __future__ import annotations
 
@@ -32,6 +32,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from common import (  # noqa: E402
     link_for, load_candidates, load_taxonomy, resolve_repo, venue_tier,
 )
+
+GENERATED_MARKER = "local and regenerable from `plan/candidates.json` + the skill scripts"
 
 
 def top_level(cat_key: str) -> str:
@@ -135,6 +137,8 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--repo", default=None)
     ap.add_argument("--candidates", default="candidates.json")
+    ap.add_argument("--force", action="store_true",
+                    help="Overwrite an existing README without the generated marker.")
     args = ap.parse_args()
 
     root = resolve_repo(args.repo)
@@ -177,7 +181,13 @@ def main() -> None:
     out.append("- Only `README.md` is tracked in git; PDFs and plan artifacts are "
                "local and regenerable from `plan/candidates.json` + the skill scripts.\n")
 
-    (root / "README.md").write_text("\n".join(out) + "\n", encoding="utf-8")
+    readme = root / "README.md"
+    if readme.exists() and GENERATED_MARKER not in readme.read_text(encoding="utf-8") and not args.force:
+        print(f"[readme] refusing to overwrite existing non-generated README: {readme}",
+              file=sys.stderr)
+        print("[readme] pass --force after reviewing the target repo.", file=sys.stderr)
+        sys.exit(1)
+    readme.write_text("\n".join(out) + "\n", encoding="utf-8")
     print(f"[readme] wrote README.md ({len(cands)} papers, {len(out)} lines)")
 
 

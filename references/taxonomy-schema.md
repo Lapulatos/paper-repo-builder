@@ -28,6 +28,8 @@ An **ordered** map. Keys are taxonomy ids; iteration order sets README order.
 - **Leaf / sub** keys use a dot: `"A.01"`, `"B.02"`, … Each needs a `title`
   (e.g. `"01. Survey / Review / Tutorial"`) and a `dir` — the folder under
   `paper/` where its PDFs land (e.g. `"A. Meta Resources/01-Survey"`).
+  `dir` must be a relative path under `paper/`; absolute paths and `..` traversal
+  that escapes `paper/` are rejected by `validate_repo.py` and the download scripts.
 
 Deeper nesting is allowed (`"05.02"`, `"05.02.01"`); grouping is always by the
 segment before the first dot. A candidate's `cat` must equal a declared key (leaf
