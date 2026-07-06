@@ -5,48 +5,45 @@ Elsevier/ScienceDirect, Wiley, USENIX, …) by reusing the **user's own browser
 login** — their institutional subscription. It never bypasses paywalls; it uses the
 access the user already has.
 
+## ⚠️ Never automate your everyday Chrome profile
+
+When Playwright launches Chrome on your normal `Default` profile, Chrome starts in
+automation mode and **rewrites that profile's `Preferences`/`Secure Preferences`** —
+which **disables all your extensions and discards your open tabs / last session**.
+An earlier version of this tool exposed a `--use-chrome` flag that launched your real
+profile; it damaged a user's setup and has been **removed**. The two sources below are
+isolated from your daily Chrome by design.
+
 ## Choosing a browser source
 
-The whole point is to reuse the access **you already have**. Three sources, in order
-of preference:
+The point is to reuse the access **you already have** — safely. Two sources:
 
-### 1. Reuse your real Chrome profile (recommended)
+### 1. Skill-local profile (recommended, fully isolated)
 
-Launches Chrome on your everyday profile, so its existing ACM / IEEE / Springer /
-Elsevier logins and cache come with it — usually no `--login` step needed at all.
-
-```
-# Fully quit Chrome first (it locks its profile), then:
-python scripts/browser_download.py --repo <REPO> --use-chrome --download
-```
-
-`--use-chrome` uses the OS-default Chrome user-data-dir
-(`~/Library/Application Support/Google/Chrome` on macOS). To point at a specific
-profile directory, pass `--chrome-profile "/path/to/User Data"` instead.
-
-### 2. Attach to an already-running Chrome (no need to quit it)
-
-If you don't want to close your browser, start Chrome with a debug port and attach:
-
-```
-# start (or restart) Chrome with a DevTools endpoint:
-/Applications/Google\ Chrome.app/Contents/MacOS/Google\ Chrome --remote-debugging-port=9222
-python scripts/browser_download.py --repo <REPO> --cdp http://127.0.0.1:9222 --download
-```
-
-The script drives your live window and never closes it.
-
-### 3. Skill-local profile (fallback, fresh login)
-
-With no source flag, the script uses a dedicated profile under
-`plan/.browser-profile/`. It starts empty, so you must log in once:
+A dedicated profile under `plan/.browser-profile/`, separate from your real Chrome.
+It starts empty, so sign in once; cookies then persist there for reuse.
 
 ```
 python scripts/browser_download.py --repo <REPO> --login     # sign in per publisher
 python scripts/browser_download.py --repo <REPO> --download  # reuse those cookies
 ```
 
-Use this only if you'd rather not touch your main Chrome profile.
+### 2. Attach to a Chrome you started (`--cdp`)
+
+Launch Chrome yourself with a debug port **and a dedicated `--user-data-dir`** (so it
+is not your normal profile), then have the script connect. It only *connects* — it
+never rewrites preferences, never closes the window.
+
+```
+# note the separate --user-data-dir; do NOT use your normal profile
+/Applications/Google\ Chrome.app/Contents/MacOS/Google\ Chrome \
+    --remote-debugging-port=9222 --user-data-dir="$HOME/chrome-papers-profile"
+python scripts/browser_download.py --repo <REPO> --cdp http://127.0.0.1:9222 --download
+```
+
+Sign in to the publishers once in that window; logins persist in that dir.
+Chrome 136+ blocks remote debugging on the default profile anyway, so the dedicated
+`--user-data-dir` is required, not just recommended.
 
 ## Requirements
 
@@ -54,26 +51,26 @@ Use this only if you'd rather not touch your main Chrome profile.
   Chromium — the real browser's fingerprint avoids most Cloudflare challenges).
 - Playwright: `pip install playwright` (the `chrome` channel needs the app, not
   `playwright install chromium`).
-- A **visible display and a human** for any SSO the profile doesn't already hold.
-  This stage cannot run headless or unattended when a login is actually required.
+- A **visible display and a human** to complete SSO the first time.
 - Run it on the user's machine, in the foreground.
 
-## The `--login` step (skill-local profile only)
+## The `--login` step (skill-local profile)
 
 ```
 python scripts/browser_download.py --repo <REPO> --login
 ```
 
+
 A Chrome window opens each publisher's login page in turn. Sign in (Sign in →
 Institution / Shibboleth → your university account) and press Enter in the terminal
 to advance. Cookies persist in `plan/.browser-profile/`. Skip publishers you don't
-need. **You don't need this when using `--use-chrome` or `--cdp` and are already
-signed in** — the session is already there.
+need. **You don't need this when using `--cdp` and are already signed in** — the
+session is already there.
 
 ## The download step
 
 ```
-python scripts/browser_download.py --repo <REPO> --download [--use-chrome|--cdp URL] \
+python scripts/browser_download.py --repo <REPO> --download [--cdp URL] \
     [--limit N] [--cat 05]
 ```
 

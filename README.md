@@ -101,30 +101,27 @@ Fetches arXiv, direct-PDF URLs, and Unpaywall's best OA copy by DOI, in parallel
 
 ### Pass 2 — paywalled, via your logged-in browser
 
-This reuses the access **you already have** through your institution — it never bypasses a paywall. Pick one browser source:
+This reuses the access **you already have** through your institution — it never bypasses a paywall. Two safe browser sources.
 
-**Reuse your real Chrome profile (recommended)** — inherits your existing ACM / IEEE / Springer logins, so often no separate sign-in is needed. Fully quit Chrome first (it locks its profile), then:
+> ⚠️ **Never point automation at your everyday Chrome profile.** When Playwright launches Chrome on your normal `Default` profile, Chrome rewrites that profile's `Preferences` in automation mode — **disabling your extensions and dropping your open tabs / session**. Earlier versions of this tool had a `--use-chrome` option that did exactly this; it has been **removed**. Use one of the two isolated sources below.
 
-```bash
-python "$SKILL/scripts/browser_download.py" --repo "$REPO" --use-chrome --download
-```
-
-**Attach to a running Chrome (don't want to quit it?)** — start Chrome with a debug port and attach; nothing is closed:
-
-```bash
-# macOS example
-/Applications/Google\ Chrome.app/Contents/MacOS/Google\ Chrome --remote-debugging-port=9222 &
-python "$SKILL/scripts/browser_download.py" --repo "$REPO" --cdp http://127.0.0.1:9222 --download
-```
-
-> Note: Chrome 136+ blocks remote debugging on the **default** profile for security. If `--cdp` returns a 4xx/5xx, use `--use-chrome` (quit Chrome first) instead — it's the most reliable path.
-
-**Skill-local profile (fresh login)** — a dedicated empty profile you sign into once:
+**Skill-local profile (recommended, fully isolated)** — a dedicated profile under the repo's `plan/`, never touching your real Chrome. Sign in once:
 
 ```bash
 python "$SKILL/scripts/browser_download.py" --repo "$REPO" --login     # sign in per publisher
 python "$SKILL/scripts/browser_download.py" --repo "$REPO" --download  # reuse those cookies
 ```
+
+**Attach to a Chrome you started yourself (`--cdp`)** — you launch Chrome with a debug port using a **separate** profile dir; the script only *connects* and never modifies or closes it:
+
+```bash
+# macOS example — note the dedicated --user-data-dir, NOT your normal profile
+/Applications/Google\ Chrome.app/Contents/MacOS/Google\ Chrome \
+    --remote-debugging-port=9222 --user-data-dir="$HOME/chrome-papers-profile" &
+python "$SKILL/scripts/browser_download.py" --repo "$REPO" --cdp http://127.0.0.1:9222 --download
+```
+
+> Chrome 136+ blocks remote debugging on the default profile for security, which is why the example above uses a separate `--user-data-dir`. Sign in to the publishers once in that window; its logins persist in that dir for reuse.
 
 Per-publisher PDF strategies cover ACM, IEEE, Springer, ScienceDirect, Wiley, and a generic `citation_pdf_url` fallback. Every fetch validates the `%PDF-` magic bytes, so an HTML paywall page is never saved as a PDF. Full details and troubleshooting: [`references/publisher-download.md`](references/publisher-download.md).
 

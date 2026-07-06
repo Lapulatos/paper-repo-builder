@@ -133,27 +133,29 @@ Fetches arXiv / direct-PDF / Unpaywall-by-DOI concurrently into
 `plan/manual_download.md` + as `status:"failed"` in `plan/download_report.json`.
 
 Then the **paywalled pass via the user's browser login** (the core capability).
-Preferred: reuse the user's **real Chrome profile** so its existing ACM / IEEE /
-Springer logins carry over — often no separate login step at all:
+
+⚠️ **Never launch this against the user's everyday Chrome profile.** Doing so makes
+Chrome rewrite that profile's Preferences in automation mode and wipes the user's
+extensions and open session. Only two safe sources exist; default is an isolated
+skill-local profile the user logs into once:
 
 ```
-# fully quit Chrome first (it locks its profile), then:
-python ${SKILL_DIR}/scripts/browser_download.py --repo <REPO> --use-chrome --download
+python ${SKILL_DIR}/scripts/browser_download.py --repo <REPO> --login     # sign in per publisher
+python ${SKILL_DIR}/scripts/browser_download.py --repo <REPO> --download  # reuse those cookies
 ```
 
-Alternatives: `--cdp http://127.0.0.1:9222` attaches to an already-running Chrome
-(start it with `--remote-debugging-port=9222`; nothing is closed on exit). With no
-source flag, a skill-local profile is used and needs a one-time interactive login:
+Alternative: `--cdp http://127.0.0.1:9222` attaches to a Chrome the **user** started
+themselves with `--remote-debugging-port=9222` **and a dedicated `--user-data-dir`**
+(not their normal profile); the script only connects and never modifies or closes it.
 
 ```
-python ${SKILL_DIR}/scripts/browser_download.py --repo <REPO> --login
-python ${SKILL_DIR}/scripts/browser_download.py --repo <REPO> --download
+python ${SKILL_DIR}/scripts/browser_download.py --repo <REPO> --cdp http://127.0.0.1:9222 --download
 ```
 
 This drives real Google Chrome with per-publisher PDF strategies for ACM / IEEE /
-Springer / ScienceDirect / Wiley / generic. It needs a visible browser (and human
-login only if the profile isn't already signed in), so run it on the user's machine
-— **do not** try to automate the login itself. See `references/publisher-download.md`
+Springer / ScienceDirect / Wiley / generic. It needs a visible browser and a human
+login, so run it on the user's machine — **do not** try to automate the login itself,
+and **never** point it at their daily profile. See `references/publisher-download.md`
 for browser-source options and troubleshooting.
 
 ### Stage 5 — Verify PDFs (post-download integrity)

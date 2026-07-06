@@ -200,18 +200,6 @@ def _stealth(ctx):
     )
 
 
-def default_chrome_profile() -> str:
-    """The OS default Chrome user-data-dir (holds your everyday publisher logins)."""
-    import platform
-    home = Path.home()
-    sysname = platform.system()
-    if sysname == "Darwin":
-        return str(home / "Library/Application Support/Google/Chrome")
-    if sysname == "Windows":
-        return str(home / "AppData/Local/Google/Chrome/User Data")
-    return str(home / ".config/google-chrome")  # Linux
-
-
 class Browser:
     """Uniform handle over the ways to obtain an already-logged-in context.
 
@@ -235,22 +223,26 @@ class Browser:
                 pass
 
 
-def open_browser(pw, *, cdp: str | None, user_data_dir: str | None,
-                 skill_profile: Path, headless: bool = False) -> Browser:
-    """Resolve the browser source by precedence: cdp > user_data_dir > skill_profile."""
+def open_browser(pw, *, cdp: str | None, skill_profile: Path,
+                 headless: bool = False) -> Browser:
+    """Resolve the browser source by precedence: cdp > skill_profile.
+
+    IMPORTANT: this never launches Playwright against your everyday Chrome profile.
+    Doing so makes Chrome rewrite that profile's Preferences (disabling extensions,
+    dropping the last session) — a previous version offered a --use-chrome option
+    for that and it damaged a user's profile. It has been removed. Your two safe
+    options are:
+      - CDP attach: you start Chrome yourself; we only connect, never mutate it.
+      - skill-local profile: a dedicated dir under the repo's plan/, isolated from
+        your real Chrome.
+    """
     if cdp:
-        print(f"[browser] attaching to running Chrome at {cdp} ...")
+        print(f"[browser] attaching to running Chrome at {cdp} (read-only connect) ...")
         browser = pw.chromium.connect_over_cdp(cdp)
         ctx = browser.contexts[0] if browser.contexts else browser.new_context()
         page = ctx.pages[0] if ctx.pages else ctx.new_page()
         return Browser(ctx, page, owns_ctx=False)
-    if user_data_dir:
-        print(f"[browser] launching your real Chrome profile: {user_data_dir}")
-        print("[browser] (fully quit Chrome first, or it will refuse the profile lock)")
-        ctx = _launch_dir(pw, user_data_dir, headless)
-        _stealth(ctx)
-        page = ctx.pages[0] if ctx.pages else ctx.new_page()
-        return Browser(ctx, page, owns_ctx=True)
+    print(f"[browser] using isolated skill-local profile: {skill_profile}")
     ctx = _launch_dir(pw, str(skill_profile), headless)
     _stealth(ctx)
     page = ctx.new_page()
@@ -258,10 +250,9 @@ def open_browser(pw, *, cdp: str | None, user_data_dir: str | None,
 
 
 def open_login_session(pw_args: dict) -> None:
-    """Open publisher login pages so cookies land in whichever profile is in use.
+    """Open publisher login pages so cookies land in the skill-local profile.
 
-    Only needed for the skill-local profile. If you attach to your real Chrome
-    (--use-chrome / --cdp) and are already signed in, you can skip --login.
+    Not needed when attaching to your own Chrome via --cdp and already signed in.
     """
     print("Opening browser (first launch takes 2-3s)...")
     with sync_playwright() as pw:
@@ -348,30 +339,22 @@ def main() -> None:
     ap.add_argument("--limit", type=int, default=None)
     ap.add_argument("--cat", default=None, help="Only a category prefix, e.g. 05.")
 
-    src = ap.add_argument_group("browser source (pick one; default = skill-local profile)")
-    src.add_argument("--use-chrome", action="store_true",
-                     help="Launch your REAL Chrome profile so its existing ACM/IEEE/"
-                          "Springer logins carry over. Fully quit Chrome first.")
-    src.add_argument("--chrome-profile", default=None,
-                     help="Path to a specific Chrome user-data-dir (implies --use-chrome). "
-                          "Default is the OS Chrome profile.")
+    src = ap.add_argument_group("browser source (default = isolated skill-local profile)")
     src.add_argument("--cdp", default=None,
-                     help="Attach to an already-running Chrome via its DevTools endpoint, "
-                          "e.g. http://127.0.0.1:9222 . Start Chrome with "
-                          "--remote-debugging-port=9222 . Nothing is closed on exit.")
+                     help="Attach to a Chrome YOU started with "
+                          "--remote-debugging-port=9222, e.g. http://127.0.0.1:9222 . "
+                          "We only connect; nothing about that browser is modified or "
+                          "closed. This is the safe way to reuse your own logins.")
     args = ap.parse_args()
 
     root = resolve_repo(args.repo)
     skill_profile = plan_dir(root) / ".browser-profile"
 
-    # Resolve the browser source once; precedence cdp > real-profile > skill-local.
-    user_data_dir = None
-    if args.chrome_profile:
-        user_data_dir = args.chrome_profile
-    elif args.use_chrome:
-        user_data_dir = default_chrome_profile()
-    browser_args = dict(cdp=args.cdp, user_data_dir=user_data_dir,
-                        skill_profile=skill_profile)
+    # Only two safe sources: attach to a Chrome the user launched (cdp), or an
+    # isolated skill-local profile. We deliberately do NOT launch Playwright
+    # against the user's everyday Chrome profile — that makes Chrome rewrite its
+    # Preferences and wipes extensions/session.
+    browser_args = dict(cdp=args.cdp, skill_profile=skill_profile)
 
     if args.login:
         open_login_session(browser_args)
